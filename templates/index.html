@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Water Level Monitoring</title>
+    <style>
+        body { font-family: Arial; background: #f4f6f9; text-align: center; padding: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h2 { margin: 0; }
+        .status { font-size: 12px; color: #666; }
+        .status.live { color: #28a745; font-weight: bold; }
+        .status.live::before { content: "● "; }
+        table { margin: auto; border-collapse: collapse; width: 70%; background: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        th, td { padding: 10px; border: 1px solid #ccc; }
+        th { background: #007BFF; color: white; }
+        .HIGH { background: #ffcccc; }
+        .MEDIUM { background: #fff3cd; }
+        .LOW { background: #d4edda; }
+        tr { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0.5; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h2>Water Level Monitoring System</h2>
+    <div class="status live" id="status">Live</div>
+</div>
+
+<table>
+<thead>
+<tr>
+    <th>ID</th>
+    <th>Percentage</th>
+    <th>Level</th>
+    <th>Date</th>
+</tr>
+</thead>
+<tbody id="data-table">
+<!-- Rows will be populated by JavaScript -->
+</tbody>
+</table>
+
+<p style="margin-top: 20px; color: #999; font-size: 12px;">
+    Last updated: <span id="last-update">loading...</span>
+</p>
+
+<script>
+    let lastMaxId = 0;
+    let updateInterval = 2000;  // 2 seconds
+
+    async function updateData() {
+        try {
+            // Use delta query: only fetch records newer than last known ID
+            const response = await fetch(`/api/data?since_id=${lastMaxId}&limit=50`);
+            const result = await response.json();
+            const data = result.data || [];
+            const tbody = document.getElementById('data-table');
+            
+            if (data.length > 0) {
+                // Reverse to get newest first
+                data.reverse();
+                
+                // Add new rows to top
+                data.forEach(row => {
+                    const tr = document.createElement('tr');
+                    tr.className = row.water_level;
+                    tr.innerHTML = `
+                        <td>${row.id}</td>
+                        <td>${row.sensor_value}%</td>
+                        <td>${row.water_level}</td>
+                        <td>${new Date(row.created_at).toLocaleString()}</td>
+                    `;
+                    tbody.insertBefore(tr, tbody.firstChild);
+                });
+                
+                // Keep only last 100 rows in table to prevent memory bloat
+                const rows = tbody.querySelectorAll('tr');
+                if (rows.length > 100) {
+                    for (let i = 100; i < rows.length; i++) {
+                        rows[i].remove();
+                    }
+                }
+                
+                // Update max ID
+                lastMaxId = result.max_id;
+            }
+            
+            // Update timestamp
+            const now = new Date();
+            document.getElementById('last-update').textContent = now.toLocaleTimeString();
+            document.getElementById('status').className = 'status live';
+            
+        } catch (error) {
+            console.error('Error fetching data:', error);
+            document.getElementById('status').className = 'status';
+            document.getElementById('status').textContent = 'Offline';
+        }
+    }
+
+    async function loadInitialData() {
+        try {
+            // Load first 50 records
+            const response = await fetch('/api/data?page=1&limit=50');
+            const result = await response.json();
+            const data = result.data || [];
+            const tbody = document.getElementById('data-table');
+            
+            data.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = row.water_level;
+                tr.innerHTML = `
+                    <td>${row.id}</td>
+                    <td>${row.sensor_value}%</td>
+                    <td>${row.water_level}</td>
+                    <td>${new Date(row.created_at).toLocaleString()}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            
+            lastMaxId = result.max_id;
+            document.getElementById('status').className = 'status live';
+        } catch (error) {
+            console.error('Error loading initial data:', error);
+        }
+    }
+
+    // Load initial data and start polling
+    loadInitialData();
+    setInterval(updateData, updateInterval);
+</script>
+
+</body>
+</html>
